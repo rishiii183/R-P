@@ -1,0 +1,114 @@
+@import "tailwindcss";
+
+:root {
+  --font-display: "Space Grotesk", "Archivo", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --paper: #f5f0e6;
+  --surface: #fffdf7;
+  --ink: #171717;
+  --muted-ink: #62615b;
+  --acid: #d9ff3f;
+  --coral: #ff7058;
+  --line: #171717;
+  --success: #2b7657;
+  --warning: #9b5a13;
+
+  --border-width: 2px;
+  --border-color: #171717;
+  --radius-card: 2px;
+  --radius-control: 2px;
+  --shadow-hard: 4px 4px 0 #171717;
+  --shadow-hard-sm: 2px 2px 0 #171717;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+    line-height: 1.5;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display), system-ui, sans-serif;
+    letter-spacing: -0.02em;
+  }
+
+  code,
+  pre,
+  kbd,
+  .font-mono {
+    font-family: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
+  }
+
+  :focus-visible {
+    outline: 3px solid var(--ink);
+    outline-offset: 2px;
+  }
+}
+
+.brutal-card {
+  background-color: var(--surface);
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius-card);
+  box-shadow: var(--shadow-hard);
+}
+
+.brutal-panel {
+  background-color: var(--surface);
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius-card);
+}
+
+.brutal-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border: var(--border-width) solid var(--border-color);
+  border-radius: var(--radius-control);
+  font-family: var(--font-mono), monospace;
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 0.625rem 1.125rem;
+  transition: transform 120ms ease, box-shadow 120ms ease;
+}
+
+.brutal-btn-primary {
+  background-color: var(--acid);
+  color: var(--ink);
+  box-shadow: var(--shadow-hard-sm);
+}
+
+.brutal-btn-primary:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: var(--shadow-hard);
+}
+
+.brutal-btn-secondary {
+  background-color: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow-hard-sm);
+}
+
+.brutal-btn-secondary:hover {
+  transform: translate(-1px, -1px);
+  box-shadow: var(--shadow-hard);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .brutal-btn {
+    transition: none;
+  }
+  .brutal-btn:hover {
+    transform: none;
+  }
+}

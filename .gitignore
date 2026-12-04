@@ -1,0 +1,29 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Next.js
+apps/web/.next/
+apps/web/out/
+apps/web/next-env.d.ts
+
+# Environment files
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Build & logs
+dist/
+build/
+*.log
+.DS_Store
+Thumbs.db

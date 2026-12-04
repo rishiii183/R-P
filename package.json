@@ -1,0 +1,11 @@
+{
+  "name": "research-to-project",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "dev:web": "pnpm --filter @repro/web dev",
+    "build:web": "pnpm --filter @repro/web build",
+    "lint:web": "pnpm --filter @repro/web lint",
+    "typecheck:web": "pnpm --filter @repro/web typecheck"
+  }
+}
