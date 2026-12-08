@@ -62,8 +62,9 @@ flowchart TD
 | Layer | Choice |
 |---|---|
 | Frontend | Next.js 15 (App Router), TypeScript, Tailwind CSS v4 (Neo-Brutalist design system) |
-| Backend | Python 3.12+, FastAPI, Pydantic v2, `httpx`, `psycopg`, `PyJWT` |
-| Database & Auth | Supabase Postgres, `pgvector`, Supabase Auth (JWT + Row Level Security) |
+| Backend | Python 3.12+, FastAPI, Pydantic v2, `httpx`, `psycopg`, `PyJWT`, `pypdf` |
+| AI / LLM | Google Gemini structured output adapter (with deterministic fallback) |
+| Database & Auth | Supabase Postgres, `pgvector`, Supabase Auth (Google OAuth + JWT + RLS) |
 | Scholarly Sources | arXiv (Atom/XML), Semantic Scholar (Graph API), OpenAlex (Works API) |
 | Tooling | `pnpm` workspaces, `uv`, `ruff`, `mypy --strict`, `pytest`, ESLint |
 
@@ -139,11 +140,11 @@ pnpm build:web
 ## Implementation Status
 
 - [x] **Phase 0 — Foundation:** Monorepo, `.env.example`, FastAPI `/health` & `/ready`, Next.js Neo-Brutalist shell, Supabase schema + RLS, CI workflow.
-- [x] **Phase 1 — Student Profile & Auth:** Supabase JWT verification, `/v1/me` endpoints, `/auth/sign-in`, 4-step `/onboarding/*` flow, and `/settings/profile` (including data deletion).
+- [x] **Phase 1 — Student Profile & Auth:** Supabase JWT verification, Google OAuth (`/auth/sign-in` + `/auth/callback`), `/v1/me` endpoints, 4-step `/onboarding/*` flow, and `/settings/profile` (including data deletion).
 - [x] **Phase 2 — Research Retrieval:** arXiv, Semantic Scholar, and OpenAlex adapters, rate limiting, retries, TTL caching, DOI/arXiv normalization, cross-provider deduplication, `/v1/papers/{paper_id}`, and fixture-based tests.
-- [ ] **Phase 3 — Recommendation Engine & `/discover` UI**
-- [ ] **Phase 4 — Paper Analysis & Evidence Map**
-- [ ] **Phase 5 — Project Blueprint & Workspace**
+- [x] **Phase 3 — Recommendation Engine & Discovery UI:** Level-aware readiness tier (`1`–`4`), deep-domain prerequisite gates (quantum, crypto, formal theory), research vocabulary primer, top-6 diversity pass, `/discover`, `/discover/runs/[runId]`, `/dashboard`, and `/papers/[paperId]`.
+- [x] **Phase 4 — Paper Analysis & Evidence Map:** SSRF-safe PDF ingestion, `%PDF-` magic-byte & size/page limits, abstract-only fallback, prompt-injection sanitization, evidence audit gate, `/v1/papers/{id}/analysis`, `/v1/jobs/{id}`, and `/papers/[paperId]/analysis`.
+- [x] **Phase 5 — Project Blueprint & Workspace:** Google Gemini structured-output adapter (with deterministic fallback), blueprint quality/time-budget gate, `/v1/projects/*` endpoints, `/projects`, `/projects/new`, and `/projects/[projectId]` task workspace.
 - [ ] **Phase 6 — Pilot & Refinement**
 
 ---
