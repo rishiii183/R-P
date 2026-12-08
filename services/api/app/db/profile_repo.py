@@ -26,13 +26,9 @@ class ProfileRepository(Protocol):
 
     async def get_me(self, user_id: UUID, email: str | None = None) -> MeResponse: ...
 
-    async def upsert_profile(
-        self, user_id: UUID, data: ProfileUpdateRequest
-    ) -> ProfileOut: ...
+    async def upsert_profile(self, user_id: UUID, data: ProfileUpdateRequest) -> ProfileOut: ...
 
-    async def replace_skills(
-        self, user_id: UUID, skills: list[SkillItem]
-    ) -> list[SkillItem]: ...
+    async def replace_skills(self, user_id: UUID, skills: list[SkillItem]) -> list[SkillItem]: ...
 
     async def replace_interests(
         self, user_id: UUID, interests: list[InterestItem]
@@ -130,65 +126,65 @@ class PostgresProfileRepository:
 
     async def get_me(self, user_id: UUID, email: str | None = None) -> MeResponse:
         async with await self._connect() as conn, conn.cursor() as cur:
-                await cur.execute(
-                    """
+            await cur.execute(
+                """
                     select user_id, display_name, degree_name, branch_name,
                            institution_name, academic_year, domain_knowledge_level, profile_notes
                     from public.student_profiles
                     where user_id = %s
                     """,
-                    (user_id,),
-                )
-                prof_row = await cur.fetchone()
-                profile = ProfileOut.model_validate(prof_row) if prof_row else None
+                (user_id,),
+            )
+            prof_row = await cur.fetchone()
+            profile = ProfileOut.model_validate(prof_row) if prof_row else None
 
-                await cur.execute(
-                    """
+            await cur.execute(
+                """
                     select skill_name as name, skill_category as category, proficiency
                     from public.profile_skills
                     where user_id = %s
                     order by created_at asc
                     """,
-                    (user_id,),
-                )
-                skills = [SkillItem.model_validate(r) for r in await cur.fetchall()]
+                (user_id,),
+            )
+            skills = [SkillItem.model_validate(r) for r in await cur.fetchall()]
 
-                await cur.execute(
-                    """
+            await cur.execute(
+                """
                     select domain_key as domain, topic_text as topic, priority
                     from public.profile_interests
                     where user_id = %s
                     order by priority asc, created_at asc
                     """,
-                    (user_id,),
-                )
-                interests = [InterestItem.model_validate(r) for r in await cur.fetchall()]
+                (user_id,),
+            )
+            interests = [InterestItem.model_validate(r) for r in await cur.fetchall()]
 
-                await cur.execute(
-                    """
+            await cur.execute(
+                """
                     select publication_window_years, project_types, hours_per_week,
                            duration_weeks, team_preference, budget_preference,
                            hardware_constraints, include_preprints
                     from public.student_preferences
                     where user_id = %s
                     """,
-                    (user_id,),
+                (user_id,),
+            )
+            pref_row = await cur.fetchone()
+            preferences: PreferencesUpdateRequest | None = None
+            if pref_row:
+                preferences = PreferencesUpdateRequest.model_validate(
+                    {
+                        "publication_window_years": pref_row["publication_window_years"],
+                        "project_types": pref_row["project_types"] or [],
+                        "hours_per_week": pref_row["hours_per_week"],
+                        "duration_weeks": pref_row["duration_weeks"],
+                        "team_preference": pref_row["team_preference"],
+                        "budget_preference": pref_row["budget_preference"],
+                        "hardware_constraints": pref_row.get("hardware_constraints") or {},
+                        "include_preprints": pref_row["include_preprints"],
+                    }
                 )
-                pref_row = await cur.fetchone()
-                preferences: PreferencesUpdateRequest | None = None
-                if pref_row:
-                    preferences = PreferencesUpdateRequest.model_validate(
-                        {
-                            "publication_window_years": pref_row["publication_window_years"],
-                            "project_types": pref_row["project_types"] or [],
-                            "hours_per_week": pref_row["hours_per_week"],
-                            "duration_weeks": pref_row["duration_weeks"],
-                            "team_preference": pref_row["team_preference"],
-                            "budget_preference": pref_row["budget_preference"],
-                            "hardware_constraints": pref_row.get("hardware_constraints") or {},
-                            "include_preprints": pref_row["include_preprints"],
-                        }
-                    )
 
         return MeResponse(
             user_id=user_id,

@@ -138,6 +138,39 @@ class PostgresPaperRepository:
                         paper.metadata_confidence,
                     ),
                 )
+                for order, author_name in enumerate(paper.authors, start=1):
+                    await cur.execute(
+                        """
+                        insert into public.paper_authors (paper_id, author_order, author_name)
+                        values (%s, %s, %s)
+                        on conflict (paper_id, author_order) do update set
+                            author_name = excluded.author_name
+                        """,
+                        (paper.canonical_id, order, author_name),
+                    )
+                for src in paper.metadata_sources:
+                    await cur.execute(
+                        """
+                        insert into public.paper_source_records (
+                            paper_id, provider, provider_record_id, source_url,
+                            source_first_submitted_at, source_updated_at,
+                            source_publication_date, retrieved_at
+                        ) values (%s, %s, %s, %s, %s, %s, %s, %s)
+                        on conflict (provider, provider_record_id) do update set
+                            paper_id = excluded.paper_id,
+                            retrieved_at = excluded.retrieved_at
+                        """,
+                        (
+                            paper.canonical_id,
+                            src.provider,
+                            src.provider_record_id,
+                            src.source_url,
+                            src.source_first_submitted_at,
+                            src.source_updated_at,
+                            src.source_publication_date,
+                            src.retrieved_at,
+                        ),
+                    )
             await conn.commit()
         return papers
 

@@ -136,9 +136,7 @@ class SemanticScholarAdapter:
             pub_year = pub_date.year
 
         pub_types = item.get("publicationTypes")
-        pub_type = (
-            str(pub_types[0]) if isinstance(pub_types, list) and pub_types else None
-        )
+        pub_type = str(pub_types[0]) if isinstance(pub_types, list) and pub_types else None
 
         is_preprint: bool | None = None
         if pub_type and pub_type.lower() == "review":

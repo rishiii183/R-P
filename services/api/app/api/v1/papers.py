@@ -10,7 +10,9 @@ from app.core.auth import AuthenticatedUser, get_current_user
 from app.core.config import Settings, get_settings
 from app.core.errors import AppError
 from app.db.paper_repo import PaperRepository, get_paper_repository
+from app.db.recommendation_repo import RecommendationRepository, get_recommendation_repository
 from app.providers.models import CanonicalPaper, OpenAccessStatus, SourceProvenance
+from app.recommendation.schemas import PaperFeedbackOut, PaperFeedbackRequest
 
 router = APIRouter(prefix="/papers", tags=["papers"])
 
@@ -21,7 +23,14 @@ def _paper_repo_dep(settings: Annotated[Settings, Depends(get_settings)]) -> Pap
     return get_paper_repository(settings)
 
 
+def _rec_repo_dep_for_papers(
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> RecommendationRepository:
+    return get_recommendation_repository(settings)
+
+
 PaperRepoDep = Annotated[PaperRepository, Depends(_paper_repo_dep)]
+RecRepoDep = Annotated[RecommendationRepository, Depends(_rec_repo_dep_for_papers)]
 
 
 class PaperAccessResponse(BaseModel):
@@ -72,3 +81,18 @@ async def get_paper_access(
         oa_pdf_url=paper.oa_pdf_url,
         sources=paper.metadata_sources,
     )
+
+
+@router.post("/{paper_id}/feedback", response_model=PaperFeedbackOut)
+async def submit_paper_feedback(
+    paper_id: UUID,
+    body: PaperFeedbackRequest,
+    user: CurrentUserDep,
+    paper_repo: PaperRepoDep,
+    rec_repo: RecRepoDep,
+) -> PaperFeedbackOut:
+    """Record student relevance/difficulty feedback for a paper."""
+    paper = await paper_repo.get_by_id(paper_id)
+    if paper is None:
+        raise AppError(code="NOT_FOUND", message="Paper not found.", status_code=404)
+    return await rec_repo.add_feedback(user.user_id, paper_id, body)

@@ -43,9 +43,7 @@ def _compute_confidence(sources: list[SourceProvenance], doi: str | None) -> Met
     if len(sources) >= 2 and doi:
         return "high"
     if len(sources) >= 1 and (
-        doi
-        or sources[0].source_publication_date
-        or sources[0].source_first_submitted_at
+        doi or sources[0].source_publication_date or sources[0].source_first_submitted_at
     ):
         return "medium"
     return "low"

@@ -20,6 +20,33 @@ export default function SignInPage() {
 
   const configured = isSupabaseConfigured();
 
+  async function handleGoogleSignIn() {
+    setErrorMessage(null);
+    setStatusMessage(null);
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) {
+      setErrorMessage(
+        "Supabase Auth is not configured. Set NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_ANON_KEY.",
+      );
+      return;
+    }
+    setLoading(true);
+    try {
+      const { error } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: {
+          redirectTo: `${window.location.origin}/auth/callback`,
+        },
+      });
+      if (error) throw error;
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "Google sign-in failed.",
+      );
+      setLoading(false);
+    }
+  }
+
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setErrorMessage(null);
@@ -96,6 +123,20 @@ export default function SignInPage() {
             </p>
           </div>
         )}
+
+        <div className="space-y-3">
+          <button
+            type="button"
+            disabled={loading}
+            onClick={() => void handleGoogleSignIn()}
+            className="brutal-btn brutal-btn-primary w-full"
+          >
+            Continue with Google
+          </button>
+          <p className="text-center font-mono text-[11px] uppercase text-[var(--muted-ink)]">
+            — or use email —
+          </p>
+        </div>
 
         <div className="flex flex-wrap gap-2" role="tablist" aria-label="Authentication mode">
           {(

@@ -169,9 +169,7 @@ class OpenAlexAdapter:
 
         pub_date = _parse_date(item.get("publication_date"))
         pub_year = (
-            item.get("publication_year")
-            if isinstance(item.get("publication_year"), int)
-            else None
+            item.get("publication_year") if isinstance(item.get("publication_year"), int) else None
         )
         work_type = item.get("type")
         is_preprint: bool | None = True if work_type == "preprint" else None

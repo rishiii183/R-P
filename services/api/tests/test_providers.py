@@ -74,7 +74,11 @@ OPENALEX_WORKS_FIXTURE = {
                 "landing_page_url": "https://example.org/landing",
                 "source": {"display_name": "Workshop on LLM Security"},
             },
-            "open_access": {"is_oa": True, "oa_status": "gold", "oa_url": "https://example.org/oa.pdf"},
+            "open_access": {
+                "is_oa": True,
+                "oa_status": "gold",
+                "oa_url": "https://example.org/oa.pdf",
+            },
             "type": "article",
             "language": "en",
             "abstract_inverted_index": {
