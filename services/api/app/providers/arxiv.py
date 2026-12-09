@@ -10,7 +10,11 @@ from urllib.parse import quote
 import httpx
 
 from app.providers.base import ProviderError
-from app.providers.http import SequentialRateLimiter, request_with_retry
+from app.providers.http import (
+    SequentialRateLimiter,
+    get_shared_http_client,
+    request_with_retry,
+)
 from app.providers.models import ProviderName, RawPaperRecord, SearchQuery
 
 ATOM_NS = "{http://www.w3.org/2005/Atom}"
@@ -90,21 +94,13 @@ class ArxivAdapter:
         return records[0] if records else None
 
     async def _fetch_xml(self, url: str) -> str:
-        if self._client is not None:
-            response = await request_with_retry(
-                provider=self.provider_name,
-                limiter=self._limiter,
-                send=lambda: self._client.get(url, timeout=15.0),  # type: ignore[union-attr]
-            )
-            return response.text
-
-        async with httpx.AsyncClient() as client:
-            response = await request_with_retry(
-                provider=self.provider_name,
-                limiter=self._limiter,
-                send=lambda: client.get(url, timeout=15.0),
-            )
-            return response.text
+        client = self._client or get_shared_http_client()
+        response = await request_with_retry(
+            provider=self.provider_name,
+            limiter=self._limiter,
+            send=lambda: client.get(url, timeout=15.0),
+        )
+        return response.text
 
     def parse_atom_feed(self, xml_text: str) -> list[RawPaperRecord]:
         """Parse arXiv Atom 1.0 XML into RawPaperRecord entries."""

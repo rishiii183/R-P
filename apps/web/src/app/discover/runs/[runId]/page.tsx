@@ -81,7 +81,7 @@ export default function RecommendationRunPage() {
           return;
         }
 
-        timer = setTimeout(poll, 1200);
+        timer = setTimeout(poll, 450);
       } catch (err) {
         if (!active) return;
         setError(err instanceof Error ? err.message : "Could not load run status.");

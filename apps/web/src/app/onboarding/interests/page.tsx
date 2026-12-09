@@ -5,14 +5,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { OnboardingSteps } from "@/components/onboarding-steps";
 import { meApi, type InterestItem } from "@/lib/api";
-
-const DOMAIN_OPTIONS = [
-  { key: "artificial_intelligence", label: "Artificial Intelligence & ML" },
-  { key: "cybersecurity", label: "Cybersecurity & Privacy" },
-  { key: "software_engineering", label: "Software Engineering & DevTools" },
-  { key: "data_science", label: "Data Science & Information Retrieval" },
-  { key: "systems_networking", label: "Systems & Networking" },
-];
+import { DOMAIN_OPTIONS } from "@/lib/constants";
 
 export default function OnboardingInterestsPage() {
   const router = useRouter();

@@ -12,6 +12,7 @@
   "dependencies": {
     "@repro/shared": "workspace:*",
     "@supabase/supabase-js": "^2.120.0",
+    "lenis": "^1.3.30",
     "next": "^15.3.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"

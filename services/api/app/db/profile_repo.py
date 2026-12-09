@@ -6,9 +6,6 @@ import json
 from typing import Protocol
 from uuid import UUID
 
-import psycopg
-from psycopg.rows import dict_row
-
 from app.api.v1.schemas import (
     InterestItem,
     MeResponse,
@@ -18,7 +15,7 @@ from app.api.v1.schemas import (
     SkillItem,
 )
 from app.core.config import Settings
-from app.core.errors import AppError
+from app.db.pool import get_db_connection
 
 
 class ProfileRepository(Protocol):
@@ -112,21 +109,8 @@ class PostgresProfileRepository:
     def __init__(self, database_url: str) -> None:
         self._database_url = database_url
 
-    async def _connect(self) -> psycopg.AsyncConnection[dict[str, object]]:
-        if not self._database_url:
-            raise AppError(
-                code="DATABASE_UNCONFIGURED",
-                message="Database connection is not configured.",
-                status_code=503,
-            )
-        return await psycopg.AsyncConnection.connect(
-            self._database_url,
-            row_factory=dict_row,
-            prepare_threshold=None,
-        )
-
     async def get_me(self, user_id: UUID, email: str | None = None) -> MeResponse:
-        async with await self._connect() as conn, conn.cursor() as cur:
+        async with get_db_connection(self._database_url) as conn, conn.cursor() as cur:
             await cur.execute(
                 """
                     select user_id, display_name, degree_name, branch_name,
@@ -198,7 +182,7 @@ class PostgresProfileRepository:
         )
 
     async def upsert_profile(self, user_id: UUID, data: ProfileUpdateRequest) -> ProfileOut:
-        async with await self._connect() as conn:
+        async with get_db_connection(self._database_url) as conn:
             async with conn.cursor() as cur:
                 await cur.execute(
                     """
@@ -236,26 +220,29 @@ class PostgresProfileRepository:
             deduped[item.name.strip().lower()] = item
         unique_skills = list(deduped.values())
 
-        async with await self._connect() as conn:
+        async with get_db_connection(self._database_url) as conn:
             async with conn.cursor() as cur:
                 await cur.execute(
                     "delete from public.profile_skills where user_id = %s",
                     (user_id,),
                 )
-                for item in unique_skills:
-                    await cur.execute(
+                if unique_skills:
+                    await cur.executemany(
                         """
                         insert into public.profile_skills (
                             user_id, skill_name, normalized_skill_name, skill_category, proficiency
                         ) values (%s, %s, %s, %s, %s)
                         """,
-                        (
-                            user_id,
-                            item.name.strip(),
-                            item.name.strip().lower(),
-                            item.category,
-                            item.proficiency,
-                        ),
+                        [
+                            (
+                                user_id,
+                                item.name.strip(),
+                                item.name.strip().lower(),
+                                item.category,
+                                item.proficiency,
+                            )
+                            for item in unique_skills
+                        ],
                     )
             await conn.commit()
         return unique_skills
@@ -263,20 +250,23 @@ class PostgresProfileRepository:
     async def replace_interests(
         self, user_id: UUID, interests: list[InterestItem]
     ) -> list[InterestItem]:
-        async with await self._connect() as conn:
+        async with get_db_connection(self._database_url) as conn:
             async with conn.cursor() as cur:
                 await cur.execute(
                     "delete from public.profile_interests where user_id = %s",
                     (user_id,),
                 )
-                for item in interests:
-                    await cur.execute(
+                if interests:
+                    await cur.executemany(
                         """
                         insert into public.profile_interests (
                             user_id, domain_key, topic_text, priority
                         ) values (%s, %s, %s, %s)
                         """,
-                        (user_id, item.domain.strip(), item.topic.strip(), item.priority),
+                        [
+                            (user_id, item.domain.strip(), item.topic.strip(), item.priority)
+                            for item in interests
+                        ],
                     )
             await conn.commit()
         return interests
@@ -284,7 +274,7 @@ class PostgresProfileRepository:
     async def upsert_preferences(
         self, user_id: UUID, data: PreferencesUpdateRequest
     ) -> PreferencesUpdateRequest:
-        async with await self._connect() as conn:
+        async with get_db_connection(self._database_url) as conn:
             async with conn.cursor() as cur:
                 await cur.execute(
                     """
@@ -320,7 +310,7 @@ class PostgresProfileRepository:
         return data
 
     async def delete_me(self, user_id: UUID) -> None:
-        async with await self._connect() as conn:
+        async with get_db_connection(self._database_url) as conn:
             async with conn.cursor() as cur:
                 await cur.execute("delete from public.saved_papers where user_id = %s", (user_id,))
                 await cur.execute("delete from public.projects where user_id = %s", (user_id,))

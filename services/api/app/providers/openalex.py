@@ -9,7 +9,11 @@ from urllib.parse import quote
 import httpx
 
 from app.providers.base import ProviderError
-from app.providers.http import SequentialRateLimiter, request_with_retry
+from app.providers.http import (
+    SequentialRateLimiter,
+    get_shared_http_client,
+    request_with_retry,
+)
 from app.providers.models import OpenAccessStatus, ProviderName, RawPaperRecord, SearchQuery
 
 OPENALEX_SELECT = (
@@ -114,21 +118,13 @@ class OpenAlexAdapter:
         return self.parse_work_object(payload)
 
     async def _fetch_json(self, url: str) -> dict[str, Any]:
-        if self._client is not None:
-            response = await request_with_retry(
-                provider=self.provider_name,
-                limiter=self._limiter,
-                send=lambda: self._client.get(url, timeout=15.0),  # type: ignore[union-attr]
-            )
-            data = response.json()
-        else:
-            async with httpx.AsyncClient() as client:
-                response = await request_with_retry(
-                    provider=self.provider_name,
-                    limiter=self._limiter,
-                    send=lambda: client.get(url, timeout=15.0),
-                )
-                data = response.json()
+        client = self._client or get_shared_http_client()
+        response = await request_with_retry(
+            provider=self.provider_name,
+            limiter=self._limiter,
+            send=lambda: client.get(url, timeout=15.0),
+        )
+        data = response.json()
 
         if not isinstance(data, dict):
             raise ProviderError(

@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from collections import defaultdict, deque
 from collections.abc import Awaitable, Callable
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import Depends
@@ -58,8 +59,8 @@ def require_rate_limit(
     """FastAPI dependency enforcing a per-user sliding-window quota."""
 
     async def _dependency(
-        user: AuthenticatedUser = Depends(get_current_user),  # noqa: B008
-        limiter: SlidingWindowRateLimiter = Depends(get_rate_limiter),  # noqa: B008
+        user: Annotated[AuthenticatedUser, Depends(get_current_user)],
+        limiter: Annotated[SlidingWindowRateLimiter, Depends(get_rate_limiter)],
     ) -> None:
         limiter.check(
             scope,

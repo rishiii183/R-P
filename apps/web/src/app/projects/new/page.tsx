@@ -56,17 +56,9 @@ function NewProjectForm() {
           budget,
         },
       });
-      for (;;) {
-        const job = await jobsApi.getJob(created.job_id);
-        setStage(job.progress_stage);
-        if (job.status === "succeeded" && job.result_reference) {
-          router.push(`/projects/${job.result_reference}`);
-          return;
-        }
-        if (job.status === "failed" || job.status === "cancelled") {
-          throw new Error(job.error_message || "Blueprint generation failed.");
-        }
-        await new Promise((r) => setTimeout(r, 1000));
+      const job = await jobsApi.poll(created.job_id, setStage);
+      if (job.result_reference) {
+        router.push(`/projects/${job.result_reference}`);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not generate blueprint.");

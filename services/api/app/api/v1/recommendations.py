@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from functools import lru_cache
 from typing import Annotated
 from uuid import UUID
 
@@ -19,8 +21,8 @@ from app.db.paper_repo import PaperRepository
 from app.db.profile_repo import ProfileRepository
 from app.db.recommendation_repo import RecommendationRepository, get_recommendation_repository
 from app.providers.arxiv import ArxivAdapter
-from app.providers.models import CanonicalPaper, ProviderName, SearchQuery
-from app.providers.normalizer import deduplicate_records
+from app.providers.http import TTLCache
+from app.providers.models import CanonicalPaper, ProviderName, RawPaperRecord, SearchQuery
 from app.providers.openalex import OpenAlexAdapter
 from app.providers.retrieval import ResearchRetrievalService
 from app.providers.semantic_scholar import SemanticScholarAdapter
@@ -49,15 +51,27 @@ def _rec_repo_dep(
     return get_recommendation_repository(settings)
 
 
-def _retrieval_dep(
-    settings: Annotated[Settings, Depends(get_settings)],
-) -> ResearchRetrievalService:
+_shared_retrieval_cache: TTLCache[list[RawPaperRecord]] = TTLCache(ttl_seconds=900.0)
+
+
+@lru_cache(maxsize=2)
+def _cached_retrieval_service(s2_key: str, oa_key: str) -> ResearchRetrievalService:
     return ResearchRetrievalService(
         providers=[
             ArxivAdapter(),
-            SemanticScholarAdapter(api_key=settings.semantic_scholar_api_key),
-            OpenAlexAdapter(api_key=settings.openalex_api_key),
-        ]
+            SemanticScholarAdapter(api_key=s2_key),
+            OpenAlexAdapter(api_key=oa_key),
+        ],
+        cache=_shared_retrieval_cache,
+    )
+
+
+def _retrieval_dep(
+    settings: Annotated[Settings, Depends(get_settings)],
+) -> ResearchRetrievalService:
+    return _cached_retrieval_service(
+        settings.semantic_scholar_api_key,
+        settings.openalex_api_key,
     )
 
 
@@ -88,8 +102,8 @@ async def execute_recommendation_run(
         used_set: set[ProviderName] = set()
         unavail_set: set[ProviderName] = set()
 
-        for q in queries:
-            res = await retrieval.search(q)
+        query_results = await asyncio.gather(*(retrieval.search(q) for q in queries))
+        for res in query_results:
             all_papers.extend(res.papers)
             used_set.update(res.sources_used)
             unavail_set.update(res.sources_unavailable)
@@ -124,7 +138,6 @@ async def execute_recommendation_run(
             seen_keys.add(dedupe_key)
             unique_by_id[paper.canonical_id] = paper
         deduped_papers = list(unique_by_id.values())
-        _ = deduplicate_records  # imported for module cohesion
 
         await rec_repo.update_run_status(
             run_id, status="running", progress_stage="ranking_for_profile"

@@ -11,17 +11,7 @@ import {
   type SkillProficiency,
 } from "@/lib/api";
 
-const COMMON_SKILLS: Array<{ name: string; category: SkillCategory }> = [
-  { name: "Python", category: "language" },
-  { name: "TypeScript", category: "language" },
-  { name: "C++", category: "language" },
-  { name: "PyTorch", category: "framework" },
-  { name: "Next.js", category: "framework" },
-  { name: "FastAPI", category: "framework" },
-  { name: "Docker", category: "tool" },
-  { name: "Linux", category: "tool" },
-  { name: "SQL", category: "language" },
-];
+import { QUICK_SKILLS } from "@/lib/constants";
 
 export default function OnboardingSkillsPage() {
   const router = useRouter();
@@ -114,7 +104,7 @@ export default function OnboardingSkillsPage() {
         <div className="space-y-2">
           <p className="font-mono text-xs font-bold uppercase">Quick add</p>
           <div className="flex flex-wrap gap-2">
-            {COMMON_SKILLS.map((item) => {
+            {QUICK_SKILLS.map((item) => {
               const selected = skills.some(
                 (s) => s.name.toLowerCase() === item.name.toLowerCase(),
               );

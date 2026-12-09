@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from typing import Annotated
 from uuid import UUID
@@ -129,11 +130,12 @@ async def create_project_from_paper(
     llm_client: LLMDep,
 ) -> JobCreatedResponse:
     """Queue a student-specific project blueprint generation job."""
-    paper = await paper_repo.get_by_id(body.paper_id)
+    paper, me = await asyncio.gather(
+        paper_repo.get_by_id(body.paper_id),
+        profile_repo.get_me(user.user_id, email=user.email),
+    )
     if paper is None:
         raise AppError(code="NOT_FOUND", message="Paper not found.", status_code=404)
-
-    me = await profile_repo.get_me(user.user_id, email=user.email)
     job = await analysis_repo.create_job(
         user_id=user.user_id,
         job_type="project_blueprint",

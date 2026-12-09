@@ -45,9 +45,11 @@ def audit_blueprint_quality(
 
     if analysis.evidence_map and not blueprint.paper_summary.evidence_refs:
         issues.append("paper_summary.evidence_refs must reference at least one evidence_id.")
-    for ref in blueprint.paper_summary.evidence_refs:
-        if ref not in valid_ev_ids:
-            issues.append(f"paper_summary references unknown evidence_id '{ref}'.")
+    issues.extend(
+        f"paper_summary references unknown evidence_id '{ref}'."
+        for ref in blueprint.paper_summary.evidence_refs
+        if ref not in valid_ev_ids
+    )
 
     if not blueprint.modules:
         issues.append("Blueprint must define at least one implementation module.")

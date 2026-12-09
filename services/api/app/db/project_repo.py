@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from datetime import UTC, datetime
-from typing import Protocol
+from typing import Any, Protocol
 from uuid import UUID, uuid4
 
 from app.core.config import Settings
-from app.core.errors import AppError
+from app.db.pool import get_db_connection
 from app.projects.schemas import (
     ProjectBlueprint,
     ProjectOut,
@@ -174,13 +175,20 @@ class PostgresProjectRepository:
     def __init__(self, database_url: str) -> None:
         self._database_url = database_url
 
-    def _ensure_configured(self) -> None:
-        if not self._database_url:
-            raise AppError(
-                code="DATABASE_UNCONFIGURED",
-                message="Database connection is not configured.",
-                status_code=503,
-            )
+    @staticmethod
+    def _row_to_task(row: Mapping[str, Any]) -> ProjectTaskOut:
+        return ProjectTaskOut(
+            id=row["id"],
+            project_id=row["project_id"],
+            title=row["title"],
+            description=row["description"],
+            sequence_order=int(row["sequence_order"]),
+            status=row["status"],
+            estimated_hours=(
+                float(row["estimated_hours"]) if row["estimated_hours"] is not None else None
+            ),
+            updated_at=row["updated_at"],
+        )
 
     async def create_project(
         self,
@@ -190,19 +198,28 @@ class PostgresProjectRepository:
         paper_analysis_id: UUID | None,
         blueprint: ProjectBlueprint,
     ) -> ProjectOut:
-        self._ensure_configured()
-        import psycopg
-
         now = datetime.now(UTC)
         project_id = uuid4()
         tasks: list[ProjectTaskOut] = []
+        task_rows: list[tuple[Any, ...]] = []
+        for idx, m in enumerate(blueprint.milestones, start=1):
+            task_id = uuid4()
+            desc = f"{m.description} Deliverable: {m.deliverable}"
+            task_rows.append((task_id, project_id, m.title, desc, idx, m.estimated_hours, now, now))
+            tasks.append(
+                ProjectTaskOut(
+                    id=task_id,
+                    project_id=project_id,
+                    title=m.title,
+                    description=desc,
+                    sequence_order=idx,
+                    status="todo",
+                    estimated_hours=m.estimated_hours,
+                    updated_at=now,
+                )
+            )
 
-        async with (
-            await psycopg.AsyncConnection.connect(
-                self._database_url, prepare_threshold=None
-            ) as conn,
-            conn.cursor() as cur,
-        ):
+        async with get_db_connection(self._database_url) as conn, conn.cursor() as cur:
             await cur.execute(
                 """
                 insert into public.projects (
@@ -223,29 +240,15 @@ class PostgresProjectRepository:
                     now,
                 ),
             )
-            for idx, m in enumerate(blueprint.milestones, start=1):
-                task_id = uuid4()
-                desc = f"{m.description} Deliverable: {m.deliverable}"
-                await cur.execute(
+            if task_rows:
+                await cur.executemany(
                     """
                     insert into public.project_tasks (
                         id, project_id, title, description, sequence_order,
                         status, estimated_hours, created_at, updated_at
                     ) values (%s, %s, %s, %s, %s, 'todo', %s, %s, %s)
                     """,
-                    (task_id, project_id, m.title, desc, idx, m.estimated_hours, now, now),
-                )
-                tasks.append(
-                    ProjectTaskOut(
-                        id=task_id,
-                        project_id=project_id,
-                        title=m.title,
-                        description=desc,
-                        sequence_order=idx,
-                        status="todo",
-                        estimated_hours=m.estimated_hours,
-                        updated_at=now,
-                    )
+                    task_rows,
                 )
             await conn.commit()
 
@@ -264,29 +267,16 @@ class PostgresProjectRepository:
         )
 
     async def list_projects(self, user_id: UUID) -> list[ProjectSummaryOut]:
-        self._ensure_configured()
-        import psycopg
-        from psycopg.rows import dict_row
-
-        async with (
-            await psycopg.AsyncConnection.connect(
-                self._database_url, row_factory=dict_row, prepare_threshold=None
-            ) as conn,
-            conn.cursor() as cur,
-        ):
+        async with get_db_connection(self._database_url) as conn, conn.cursor() as cur:
             await cur.execute(
                 """
                 select p.id, p.paper_id, p.title, p.project_type, p.status, p.updated_at,
-                       (
-                           select count(*) from public.project_tasks t
-                           where t.project_id = p.id
-                       ) as total,
-                       (
-                           select count(*) from public.project_tasks t
-                           where t.project_id = p.id and t.status = 'done'
-                       ) as done
+                       count(t.id) as total,
+                       count(t.id) filter (where t.status = 'done') as done
                 from public.projects p
+                left join public.project_tasks t on t.project_id = p.id
                 where p.user_id = %s
+                group by p.id
                 order by p.updated_at desc
                 """,
                 (user_id,),
@@ -306,17 +296,21 @@ class PostgresProjectRepository:
                 for r in rows
             ]
 
-    async def get_project(self, user_id: UUID, project_id: UUID) -> ProjectOut | None:
-        self._ensure_configured()
-        import psycopg
-        from psycopg.rows import dict_row
+    async def _fetch_tasks(self, cur: Any, project_id: UUID) -> list[ProjectTaskOut]:
+        await cur.execute(
+            """
+            select id, project_id, title, description, sequence_order, status,
+                   estimated_hours, updated_at
+            from public.project_tasks
+            where project_id = %s
+            order by sequence_order asc
+            """,
+            (project_id,),
+        )
+        return [self._row_to_task(tr) for tr in await cur.fetchall()]
 
-        async with (
-            await psycopg.AsyncConnection.connect(
-                self._database_url, row_factory=dict_row, prepare_threshold=None
-            ) as conn,
-            conn.cursor() as cur,
-        ):
+    async def get_project(self, user_id: UUID, project_id: UUID) -> ProjectOut | None:
+        async with get_db_connection(self._database_url) as conn, conn.cursor() as cur:
             await cur.execute(
                 """
                 select id, user_id, paper_id, paper_analysis_id, title, project_type,
@@ -330,33 +324,7 @@ class PostgresProjectRepository:
             if not row:
                 return None
 
-            await cur.execute(
-                """
-                select id, project_id, title, description, sequence_order, status,
-                       estimated_hours, updated_at
-                from public.project_tasks
-                where project_id = %s
-                order by sequence_order asc
-                """,
-                (project_id,),
-            )
-            task_rows = await cur.fetchall()
-            tasks = [
-                ProjectTaskOut(
-                    id=tr["id"],
-                    project_id=tr["project_id"],
-                    title=tr["title"],
-                    description=tr["description"],
-                    sequence_order=int(tr["sequence_order"]),
-                    status=tr["status"],
-                    estimated_hours=(
-                        float(tr["estimated_hours"]) if tr["estimated_hours"] is not None else None
-                    ),
-                    updated_at=tr["updated_at"],
-                )
-                for tr in task_rows
-            ]
-
+            tasks = await self._fetch_tasks(cur, project_id)
             return ProjectOut(
                 id=row["id"],
                 user_id=row["user_id"],
@@ -374,15 +342,7 @@ class PostgresProjectRepository:
     async def update_project(
         self, user_id: UUID, project_id: UUID, update: ProjectUpdateRequest
     ) -> ProjectOut | None:
-        self._ensure_configured()
-        import psycopg
-
-        async with (
-            await psycopg.AsyncConnection.connect(
-                self._database_url, prepare_threshold=None
-            ) as conn,
-            conn.cursor() as cur,
-        ):
+        async with get_db_connection(self._database_url) as conn, conn.cursor() as cur:
             await cur.execute(
                 """
                 update public.projects
@@ -390,11 +350,29 @@ class PostgresProjectRepository:
                     status = coalesce(%s, status),
                     updated_at = now()
                 where id = %s and user_id = %s
+                returning id, user_id, paper_id, paper_analysis_id, title, project_type,
+                          status, blueprint_json, created_at, updated_at
                 """,
                 (update.title, update.status, project_id, user_id),
             )
+            row = await cur.fetchone()
             await conn.commit()
-        return await self.get_project(user_id, project_id)
+            if not row:
+                return None
+            tasks = await self._fetch_tasks(cur, project_id)
+            return ProjectOut(
+                id=row["id"],
+                user_id=row["user_id"],
+                paper_id=row["paper_id"],
+                paper_analysis_id=row["paper_analysis_id"],
+                title=row["title"],
+                project_type=row["project_type"],
+                status=row["status"],
+                blueprint=ProjectBlueprint.model_validate(row["blueprint_json"]),
+                tasks=tasks,
+                created_at=row["created_at"],
+                updated_at=row["updated_at"],
+            )
 
     async def update_task(
         self,
@@ -403,16 +381,7 @@ class PostgresProjectRepository:
         task_id: UUID,
         update: ProjectTaskUpdateRequest,
     ) -> ProjectTaskOut | None:
-        self._ensure_configured()
-        import psycopg
-        from psycopg.rows import dict_row
-
-        async with (
-            await psycopg.AsyncConnection.connect(
-                self._database_url, row_factory=dict_row, prepare_threshold=None
-            ) as conn,
-            conn.cursor() as cur,
-        ):
+        async with get_db_connection(self._database_url) as conn, conn.cursor() as cur:
             await cur.execute(
                 """
                 update public.project_tasks t
@@ -431,20 +400,7 @@ class PostgresProjectRepository:
             )
             row = await cur.fetchone()
             await conn.commit()
-            if not row:
-                return None
-            return ProjectTaskOut(
-                id=row["id"],
-                project_id=row["project_id"],
-                title=row["title"],
-                description=row["description"],
-                sequence_order=int(row["sequence_order"]),
-                status=row["status"],
-                estimated_hours=(
-                    float(row["estimated_hours"]) if row["estimated_hours"] is not None else None
-                ),
-                updated_at=row["updated_at"],
-            )
+            return self._row_to_task(row) if row else None
 
 
 def get_project_repository(settings: Settings) -> ProjectRepository:

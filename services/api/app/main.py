@@ -2,7 +2,8 @@
 
 import logging
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
@@ -13,8 +14,19 @@ from app.api.v1 import router as v1_router
 from app.core.config import get_settings
 from app.core.errors import AppError, ErrorDetail, ErrorResponse
 from app.core.logging import configure_logging, request_id_var
+from app.db.pool import close_all_pools
+from app.providers.http import close_shared_http_client
 
 logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    try:
+        yield
+    finally:
+        await close_shared_http_client()
+        await close_all_pools()
 
 
 def create_app() -> FastAPI:
@@ -27,6 +39,7 @@ def create_app() -> FastAPI:
         version=settings.app_version,
         docs_url="/docs" if settings.app_env != "production" else None,
         redoc_url=None,
+        lifespan=_lifespan,
     )
 
     app.add_middleware(

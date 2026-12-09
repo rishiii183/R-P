@@ -83,22 +83,26 @@ def _find_matching_sentences(
 def audit_analysis_evidence(analysis: PaperAnalysisResult) -> list[str]:
     """Verify every referenced evidence_id exists in evidence_map and has non-empty excerpt."""
     valid_ids = {ev.evidence_id for ev in analysis.evidence_map if ev.excerpt.strip()}
-    issues: list[str] = []
-
-    for ref in analysis.research_problem.evidence_refs:
-        if ref not in valid_ids:
-            issues.append(f"Research problem references missing evidence_id '{ref}'.")
+    issues: list[str] = [
+        f"Research problem references missing evidence_id '{ref}'."
+        for ref in analysis.research_problem.evidence_refs
+        if ref not in valid_ids
+    ]
 
     for idx, contrib in enumerate(analysis.contributions):
         if not contrib.evidence_refs:
             issues.append(f"Contribution #{idx + 1} has no evidence references.")
-        for ref in contrib.evidence_refs:
-            if ref not in valid_ids:
-                issues.append(f"Contribution #{idx + 1} references missing evidence_id '{ref}'.")
+        issues.extend(
+            f"Contribution #{idx + 1} references missing evidence_id '{ref}'."
+            for ref in contrib.evidence_refs
+            if ref not in valid_ids
+        )
 
-    for ref in analysis.methodology.evidence_refs:
-        if ref not in valid_ids:
-            issues.append(f"Methodology references missing evidence_id '{ref}'.")
+    issues.extend(
+        f"Methodology references missing evidence_id '{ref}'."
+        for ref in analysis.methodology.evidence_refs
+        if ref not in valid_ids
+    )
 
     return issues
 
@@ -235,19 +239,23 @@ def analyze_paper_deterministically(
     full_text_lower = " ".join(txt.lower() for _, _, _, txt in safe_chunks)
     missing_info: list[str] = []
 
-    datasets: list[str] = []
-    for ds_sent in _find_matching_sentences(
-        safe_chunks, ("dataset", "benchmark", "corpus"), limit=2
-    ):
-        datasets.append(ds_sent[3])
+    datasets = [
+        ds_sent[3]
+        for ds_sent in _find_matching_sentences(
+            safe_chunks, ("dataset", "benchmark", "corpus"), limit=2
+        )
+    ]
     if not datasets:
         missing_info.append("Dataset details: not_found_in_accessible_text")
 
-    metrics: list[str] = []
-    for m_sent in _find_matching_sentences(
-        safe_chunks, ("accuracy", "f1", "precision", "recall", "auc", "latency", "score"), limit=2
-    ):
-        metrics.append(m_sent[3])
+    metrics = [
+        m_sent[3]
+        for m_sent in _find_matching_sentences(
+            safe_chunks,
+            ("accuracy", "f1", "precision", "recall", "auc", "latency", "score"),
+            limit=2,
+        )
+    ]
     if not metrics:
         missing_info.append("Evaluation metrics: not_found_in_accessible_text")
 

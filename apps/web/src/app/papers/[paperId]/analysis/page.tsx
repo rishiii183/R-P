@@ -33,19 +33,9 @@ export default function PaperAnalysisPage() {
     setStage("queued");
     try {
       const created = await analysisApi.startAnalysis(paperId, "full_if_available");
-      for (;;) {
-        const job = await jobsApi.getJob(created.job_id);
-        setStage(job.progress_stage);
-        if (job.status === "succeeded") {
-          const result = await analysisApi.getAnalysis(paperId);
-          setAnalysis(result);
-          break;
-        }
-        if (job.status === "failed" || job.status === "cancelled") {
-          throw new Error(job.error_message || "Analysis job failed.");
-        }
-        await new Promise((r) => setTimeout(r, 1000));
-      }
+      await jobsApi.poll(created.job_id, setStage);
+      const result = await analysisApi.getAnalysis(paperId);
+      setAnalysis(result);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not analyse paper.");
     } finally {

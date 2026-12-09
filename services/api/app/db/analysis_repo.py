@@ -8,7 +8,7 @@ from typing import Any, Protocol
 from uuid import UUID, uuid4
 
 from app.core.config import Settings
-from app.core.errors import AppError
+from app.db.pool import get_db_connection
 from app.paper_analysis.schemas import JobStatus, JobStatusResponse, PaperAnalysisResult
 
 
@@ -122,28 +122,12 @@ class PostgresAnalysisRepository:
     def __init__(self, database_url: str) -> None:
         self._database_url = database_url
 
-    def _ensure_configured(self) -> None:
-        if not self._database_url:
-            raise AppError(
-                code="DATABASE_UNCONFIGURED",
-                message="Database connection is not configured.",
-                status_code=503,
-            )
-
     async def create_job(
         self, *, user_id: UUID, job_type: str, payload: dict[str, Any]
     ) -> JobStatusResponse:
-        self._ensure_configured()
-        import psycopg
-
         job_id = uuid4()
         now = datetime.now(UTC)
-        async with (
-            await psycopg.AsyncConnection.connect(
-                self._database_url, prepare_threshold=None
-            ) as conn,
-            conn.cursor() as cur,
-        ):
+        async with get_db_connection(self._database_url) as conn, conn.cursor() as cur:
             await cur.execute(
                 """
                 insert into public.jobs (id, user_id, job_type, status, payload, created_at)
@@ -172,17 +156,8 @@ class PostgresAnalysisRepository:
         result_reference: UUID | None = None,
         error_message: str | None = None,
     ) -> None:
-        self._ensure_configured()
-        _ = progress_stage
-        import psycopg
-
         finished = datetime.now(UTC) if status in ("succeeded", "failed", "cancelled") else None
-        async with (
-            await psycopg.AsyncConnection.connect(
-                self._database_url, prepare_threshold=None
-            ) as conn,
-            conn.cursor() as cur,
-        ):
+        async with get_db_connection(self._database_url) as conn, conn.cursor() as cur:
             await cur.execute(
                 """
                 update public.jobs
@@ -197,16 +172,7 @@ class PostgresAnalysisRepository:
             await conn.commit()
 
     async def get_job(self, user_id: UUID, job_id: UUID) -> JobStatusResponse | None:
-        self._ensure_configured()
-        import psycopg
-        from psycopg.rows import dict_row
-
-        async with (
-            await psycopg.AsyncConnection.connect(
-                self._database_url, row_factory=dict_row, prepare_threshold=None
-            ) as conn,
-            conn.cursor() as cur,
-        ):
+        async with get_db_connection(self._database_url) as conn, conn.cursor() as cur:
             await cur.execute(
                 """
                 select id as job_id, job_type, status, attempt_count as attempt,
@@ -233,16 +199,7 @@ class PostgresAnalysisRepository:
             )
 
     async def get_latest_analysis(self, paper_id: UUID) -> PaperAnalysisResult | None:
-        self._ensure_configured()
-        import psycopg
-        from psycopg.rows import dict_row
-
-        async with (
-            await psycopg.AsyncConnection.connect(
-                self._database_url, row_factory=dict_row, prepare_threshold=None
-            ) as conn,
-            conn.cursor() as cur,
-        ):
+        async with get_db_connection(self._database_url) as conn, conn.cursor() as cur:
             await cur.execute(
                 """
                 select analysis_json
@@ -261,16 +218,7 @@ class PostgresAnalysisRepository:
     async def get_cached_analysis(
         self, paper_id: UUID, content_hash: str, schema_version: str
     ) -> PaperAnalysisResult | None:
-        self._ensure_configured()
-        import psycopg
-        from psycopg.rows import dict_row
-
-        async with (
-            await psycopg.AsyncConnection.connect(
-                self._database_url, row_factory=dict_row, prepare_threshold=None
-            ) as conn,
-            conn.cursor() as cur,
-        ):
+        async with get_db_connection(self._database_url) as conn, conn.cursor() as cur:
             await cur.execute(
                 """
                 select analysis_json
@@ -289,15 +237,7 @@ class PostgresAnalysisRepository:
             return PaperAnalysisResult.model_validate(row["analysis_json"])
 
     async def save_analysis(self, analysis: PaperAnalysisResult) -> PaperAnalysisResult:
-        self._ensure_configured()
-        import psycopg
-
-        async with (
-            await psycopg.AsyncConnection.connect(
-                self._database_url, prepare_threshold=None
-            ) as conn,
-            conn.cursor() as cur,
-        ):
+        async with get_db_connection(self._database_url) as conn, conn.cursor() as cur:
             await cur.execute(
                 """
                 insert into public.paper_analyses (

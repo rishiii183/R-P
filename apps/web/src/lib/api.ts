@@ -1,5 +1,13 @@
-import type { ApiErrorResponse } from "@repro/shared";
+import type {
+  ApiErrorResponse,
+  DifficultyEstimate,
+  FitLabel,
+  JobStatus,
+} from "@repro/shared";
 import { getSupabaseBrowserClient } from "./supabase";
+
+export type { DifficultyEstimate, FitLabel };
+export type RunStatus = JobStatus;
 
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:8000";
@@ -174,20 +182,7 @@ export const meApi = {
   deleteMe: () => apiRequest<void>("/v1/me", { method: "DELETE" }),
 };
 
-export type FitLabel = "strong_fit" | "good_fit" | "stretch";
-export type DifficultyEstimate =
-  | "accessible"
-  | "intermediate"
-  | "advanced"
-  | "stretch";
 export type SignalStatus = "found" | "partial" | "not_found" | "unknown";
-export type RunStatus =
-  | "queued"
-  | "running"
-  | "retrying"
-  | "succeeded"
-  | "failed"
-  | "cancelled";
 
 export interface SourceProvenance {
   provider: string;
@@ -440,6 +435,23 @@ export const analysisApi = {
 
 export const jobsApi = {
   getJob: (jobId: string) => apiRequest<JobStatusResponse>(`/v1/jobs/${jobId}`),
+  async poll(
+    jobId: string,
+    onProgress?: (stage: string) => void,
+    intervalMs = 450,
+  ): Promise<JobStatusResponse> {
+    for (;;) {
+      const job = await this.getJob(jobId);
+      onProgress?.(job.progress_stage);
+      if (job.status === "succeeded") {
+        return job;
+      }
+      if (job.status === "failed" || job.status === "cancelled") {
+        throw new Error(job.error_message || "Background job failed.");
+      }
+      await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    }
+  },
 };
 
 export type ProjectType =

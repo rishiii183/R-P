@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import Any, Protocol
 from uuid import UUID, uuid4
 
 from app.core.config import Settings
-from app.core.errors import AppError
+from app.db.paper_repo import fetch_authors_by_paper, row_to_canonical_paper
+from app.db.pool import get_db_connection
 from app.providers.models import CanonicalPaper, ProviderName
 from app.recommendation.schemas import (
     BuildabilitySignals,
@@ -186,13 +188,22 @@ class PostgresRecommendationRepository:
     def __init__(self, database_url: str) -> None:
         self._database_url = database_url
 
-    def _ensure_configured(self) -> None:
-        if not self._database_url:
-            raise AppError(
-                code="DATABASE_UNCONFIGURED",
-                message="Database connection is not configured.",
-                status_code=503,
-            )
+    @staticmethod
+    def _row_to_run_summary(row: Mapping[str, Any]) -> RecommendationRunSummary:
+        return RecommendationRunSummary(
+            run_id=row["run_id"],
+            status=row["status"],
+            progress_stage=row["status"],
+            sources_used=list(row["sources_used"] or []),
+            sources_unavailable=list(row["sources_unavailable"] or []),
+            date_window=DateWindow(
+                from_date=row["date_window_start"],
+                to_date=row["date_window_end"],
+            ),
+            recommendation_count=int(row["cnt"] or 0),
+            created_at=row["created_at"],
+            completed_at=row["completed_at"],
+        )
 
     async def create_run(
         self,
@@ -203,18 +214,9 @@ class PostgresRecommendationRepository:
         query_plan: list[dict[str, Any]],
         date_window: DateWindow,
     ) -> RecommendationRunSummary:
-        self._ensure_configured()
-        import psycopg
-        from psycopg.rows import dict_row
-
         run_id = uuid4()
         now = datetime.now(UTC)
-        async with (
-            await psycopg.AsyncConnection.connect(
-                self._database_url, row_factory=dict_row, prepare_threshold=None
-            ) as conn,
-            conn.cursor() as cur,
-        ):
+        async with get_db_connection(self._database_url) as conn, conn.cursor() as cur:
             await cur.execute(
                 """
                 insert into public.recommendation_runs (
@@ -254,17 +256,9 @@ class PostgresRecommendationRepository:
         recommendation_count: int | None = None,
         error_message: str | None = None,
     ) -> None:
-        self._ensure_configured()
         _ = (progress_stage, recommendation_count, error_message)
-        import psycopg
-
         completed_at = datetime.now(UTC) if status in ("succeeded", "failed", "cancelled") else None
-        async with (
-            await psycopg.AsyncConnection.connect(
-                self._database_url, prepare_threshold=None
-            ) as conn,
-            conn.cursor() as cur,
-        ):
+        async with get_db_connection(self._database_url) as conn, conn.cursor() as cur:
             await cur.execute(
                 """
                 update public.recommendation_runs
@@ -279,59 +273,48 @@ class PostgresRecommendationRepository:
             await conn.commit()
 
     async def save_results(self, run_id: UUID, results: list[RecommendedPaperOut]) -> None:
-        self._ensure_configured()
-        import psycopg
-
-        async with (
-            await psycopg.AsyncConnection.connect(
-                self._database_url, prepare_threshold=None
-            ) as conn,
-            conn.cursor() as cur,
-        ):
-            for item in results:
-                buildability_payload = {
-                    **item.buildability.model_dump(),
-                    "_meta": {
-                        "student_readiness_tier": item.student_readiness_tier,
-                        "paper_complexity_tier": item.paper_complexity_tier,
-                        "paper_genre": item.paper_genre,
-                        "vocabulary_primer": [v.model_dump() for v in item.vocabulary_primer],
-                        "important_caveat": item.important_caveat,
-                    },
-                }
-                await cur.execute(
-                    """
-                    insert into public.recommendations (
-                        run_id, paper_id, rank_position, score_breakdown,
-                        fit_label, difficulty_estimate, why_recommended,
-                        skill_gaps, buildability
-                    ) values (%s, %s, %s, %s::jsonb, %s, %s, %s::jsonb, %s::jsonb, %s::jsonb)
-                    """,
-                    (
-                        run_id,
-                        item.paper.canonical_id,
-                        item.rank_position,
-                        json.dumps(item.score_breakdown.model_dump()),
-                        item.fit_label,
-                        item.difficulty_estimate,
-                        json.dumps(item.why_recommended),
-                        json.dumps([g.model_dump() for g in item.skill_gaps]),
-                        json.dumps(buildability_payload),
-                    ),
-                )
+        if not results:
+            return
+        rows = [
+            (
+                run_id,
+                item.paper.canonical_id,
+                item.rank_position,
+                json.dumps(item.score_breakdown.model_dump()),
+                item.fit_label,
+                item.difficulty_estimate,
+                json.dumps(item.why_recommended),
+                json.dumps([g.model_dump() for g in item.skill_gaps]),
+                json.dumps(
+                    {
+                        **item.buildability.model_dump(),
+                        "_meta": {
+                            "student_readiness_tier": item.student_readiness_tier,
+                            "paper_complexity_tier": item.paper_complexity_tier,
+                            "paper_genre": item.paper_genre,
+                            "vocabulary_primer": [v.model_dump() for v in item.vocabulary_primer],
+                            "important_caveat": item.important_caveat,
+                        },
+                    }
+                ),
+            )
+            for item in results
+        ]
+        async with get_db_connection(self._database_url) as conn, conn.cursor() as cur:
+            await cur.executemany(
+                """
+                insert into public.recommendations (
+                    run_id, paper_id, rank_position, score_breakdown,
+                    fit_label, difficulty_estimate, why_recommended,
+                    skill_gaps, buildability
+                ) values (%s, %s, %s, %s::jsonb, %s, %s, %s::jsonb, %s::jsonb, %s::jsonb)
+                """,
+                rows,
+            )
             await conn.commit()
 
     async def get_run(self, user_id: UUID, run_id: UUID) -> RecommendationRunSummary | None:
-        self._ensure_configured()
-        import psycopg
-        from psycopg.rows import dict_row
-
-        async with (
-            await psycopg.AsyncConnection.connect(
-                self._database_url, row_factory=dict_row, prepare_threshold=None
-            ) as conn,
-            conn.cursor() as cur,
-        ):
+        async with get_db_connection(self._database_url) as conn, conn.cursor() as cur:
             await cur.execute(
                 """
                 select r.id as run_id, r.status, r.sources_used, r.sources_unavailable,
@@ -348,79 +331,31 @@ class PostgresRecommendationRepository:
             row = await cur.fetchone()
             if not row:
                 return None
-            return RecommendationRunSummary(
-                run_id=row["run_id"],
-                status=row["status"],
-                progress_stage=row["status"],
-                sources_used=list(row["sources_used"] or []),
-                sources_unavailable=list(row["sources_unavailable"] or []),
-                date_window=DateWindow(
-                    from_date=row["date_window_start"],
-                    to_date=row["date_window_end"],
-                ),
-                recommendation_count=int(row["cnt"] or 0),
-                created_at=row["created_at"],
-                completed_at=row["completed_at"],
-            )
+            return self._row_to_run_summary(row)
 
     async def list_runs(self, user_id: UUID) -> list[RecommendationRunSummary]:
-        self._ensure_configured()
-        import psycopg
-        from psycopg.rows import dict_row
-
-        async with (
-            await psycopg.AsyncConnection.connect(
-                self._database_url, row_factory=dict_row, prepare_threshold=None
-            ) as conn,
-            conn.cursor() as cur,
-        ):
+        async with get_db_connection(self._database_url) as conn, conn.cursor() as cur:
             await cur.execute(
                 """
                 select r.id as run_id, r.status, r.sources_used, r.sources_unavailable,
                        r.date_window_start, r.date_window_end, r.created_at, r.completed_at,
-                       (
-                           select count(*) from public.recommendations rec
-                           where rec.run_id = r.id
-                       ) as cnt
+                       count(rec.paper_id) as cnt
                 from public.recommendation_runs r
+                left join public.recommendations rec on rec.run_id = r.id
                 where r.user_id = %s
+                group by r.id
                 order by r.created_at desc
                 limit 20
                 """,
                 (user_id,),
             )
             rows = await cur.fetchall()
-            return [
-                RecommendationRunSummary(
-                    run_id=row["run_id"],
-                    status=row["status"],
-                    progress_stage=row["status"],
-                    sources_used=list(row["sources_used"] or []),
-                    sources_unavailable=list(row["sources_unavailable"] or []),
-                    date_window=DateWindow(
-                        from_date=row["date_window_start"],
-                        to_date=row["date_window_end"],
-                    ),
-                    recommendation_count=int(row["cnt"] or 0),
-                    created_at=row["created_at"],
-                    completed_at=row["completed_at"],
-                )
-                for row in rows
-            ]
+            return [self._row_to_run_summary(row) for row in rows]
 
     async def get_run_results(
         self, user_id: UUID, run_id: UUID
     ) -> list[RecommendedPaperOut] | None:
-        self._ensure_configured()
-        import psycopg
-        from psycopg.rows import dict_row
-
-        async with (
-            await psycopg.AsyncConnection.connect(
-                self._database_url, row_factory=dict_row, prepare_threshold=None
-            ) as conn,
-            conn.cursor() as cur,
-        ):
+        async with get_db_connection(self._database_url) as conn, conn.cursor() as cur:
             await cur.execute(
                 "select 1 from public.recommendation_runs where id = %s and user_id = %s",
                 (run_id, user_id),
@@ -447,39 +382,14 @@ class PostgresRecommendationRepository:
                 (run_id,),
             )
             rows = await cur.fetchall()
+            authors_by_paper = await fetch_authors_by_paper(
+                cur, [row["canonical_id"] for row in rows]
+            )
+
             results: list[RecommendedPaperOut] = []
             for row in rows:
-                await cur.execute(
-                    """
-                    select author_name from public.paper_authors
-                    where paper_id = %s
-                    order by author_order asc
-                    """,
-                    (row["canonical_id"],),
-                )
-                authors = [str(a["author_name"]) for a in await cur.fetchall()]
-                paper = CanonicalPaper.model_validate(
-                    {
-                        "canonical_id": row["canonical_id"],
-                        "normalized_title": row["normalized_title"],
-                        "title": row["title"],
-                        "abstract": row["abstract"],
-                        "authors": authors,
-                        "doi": row["doi"],
-                        "publisher_publication_date": row["publisher_publication_date"],
-                        "publication_year": row["publication_year"],
-                        "first_submitted_at": row["first_submitted_at"],
-                        "repository_updated_at": row["repository_updated_at"],
-                        "venue": row["venue"],
-                        "publication_type": row["publication_type"],
-                        "is_preprint": row["is_preprint"],
-                        "language_code": row["language_code"],
-                        "open_access_status": row["open_access_status"],
-                        "landing_page_url": row["landing_page_url"],
-                        "oa_pdf_url": row["oa_pdf_url"],
-                        "metadata_confidence": row["metadata_confidence"],
-                        "indexed_at": row["indexed_at"],
-                    }
+                paper = row_to_canonical_paper(
+                    row, authors=authors_by_paper.get(row["canonical_id"], [])
                 )
                 raw_build = dict(row["buildability"] or {})
                 meta = raw_build.pop("_meta", {}) if isinstance(raw_build, dict) else {}
@@ -508,15 +418,7 @@ class PostgresRecommendationRepository:
             return results
 
     async def save_paper(self, user_id: UUID, paper: CanonicalPaper) -> None:
-        self._ensure_configured()
-        import psycopg
-
-        async with (
-            await psycopg.AsyncConnection.connect(
-                self._database_url, prepare_threshold=None
-            ) as conn,
-            conn.cursor() as cur,
-        ):
+        async with get_db_connection(self._database_url) as conn, conn.cursor() as cur:
             await cur.execute(
                 """
                 insert into public.saved_papers (user_id, paper_id)
@@ -528,15 +430,7 @@ class PostgresRecommendationRepository:
             await conn.commit()
 
     async def unsave_paper(self, user_id: UUID, paper_id: UUID) -> None:
-        self._ensure_configured()
-        import psycopg
-
-        async with (
-            await psycopg.AsyncConnection.connect(
-                self._database_url, prepare_threshold=None
-            ) as conn,
-            conn.cursor() as cur,
-        ):
+        async with get_db_connection(self._database_url) as conn, conn.cursor() as cur:
             await cur.execute(
                 "delete from public.saved_papers where user_id = %s and paper_id = %s",
                 (user_id, paper_id),
@@ -544,16 +438,7 @@ class PostgresRecommendationRepository:
             await conn.commit()
 
     async def list_saved_papers(self, user_id: UUID) -> list[CanonicalPaper]:
-        self._ensure_configured()
-        import psycopg
-        from psycopg.rows import dict_row
-
-        async with (
-            await psycopg.AsyncConnection.connect(
-                self._database_url, row_factory=dict_row, prepare_threshold=None
-            ) as conn,
-            conn.cursor() as cur,
-        ):
+        async with get_db_connection(self._database_url) as conn, conn.cursor() as cur:
             await cur.execute(
                 """
                 select p.id as canonical_id, p.normalized_title, p.title, p.abstract, p.doi,
@@ -570,7 +455,13 @@ class PostgresRecommendationRepository:
                 (user_id,),
             )
             rows = await cur.fetchall()
-            return [CanonicalPaper.model_validate(r) for r in rows]
+            authors_by_paper = await fetch_authors_by_paper(
+                cur, [row["canonical_id"] for row in rows]
+            )
+            return [
+                row_to_canonical_paper(r, authors=authors_by_paper.get(r["canonical_id"], []))
+                for r in rows
+            ]
 
     async def add_feedback(
         self, user_id: UUID, paper_id: UUID, feedback: PaperFeedbackRequest

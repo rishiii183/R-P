@@ -15,6 +15,27 @@ from app.providers.models import ProviderName
 
 T = TypeVar("T")
 
+_shared_client: httpx.AsyncClient | None = None
+
+
+def get_shared_http_client() -> httpx.AsyncClient:
+    """Return a shared keep-alive httpx.AsyncClient for scholarly API requests."""
+    global _shared_client
+    if _shared_client is None or _shared_client.is_closed:
+        _shared_client = httpx.AsyncClient(
+            timeout=15.0,
+            limits=httpx.Limits(max_keepalive_connections=20, max_connections=40),
+        )
+    return _shared_client
+
+
+async def close_shared_http_client() -> None:
+    """Close the shared httpx.AsyncClient on shutdown."""
+    global _shared_client
+    if _shared_client is not None and not _shared_client.is_closed:
+        await _shared_client.aclose()
+    _shared_client = None
+
 
 class SequentialRateLimiter:
     """Async rate limiter enforcing a minimum delay between requests."""
