@@ -139,7 +139,9 @@ class PostgresAnalysisRepository:
         job_id = uuid4()
         now = datetime.now(UTC)
         async with (
-            await psycopg.AsyncConnection.connect(self._database_url) as conn,
+            await psycopg.AsyncConnection.connect(
+                self._database_url, prepare_threshold=None
+            ) as conn,
             conn.cursor() as cur,
         ):
             await cur.execute(
@@ -176,7 +178,9 @@ class PostgresAnalysisRepository:
 
         finished = datetime.now(UTC) if status in ("succeeded", "failed", "cancelled") else None
         async with (
-            await psycopg.AsyncConnection.connect(self._database_url) as conn,
+            await psycopg.AsyncConnection.connect(
+                self._database_url, prepare_threshold=None
+            ) as conn,
             conn.cursor() as cur,
         ):
             await cur.execute(
@@ -198,7 +202,9 @@ class PostgresAnalysisRepository:
         from psycopg.rows import dict_row
 
         async with (
-            await psycopg.AsyncConnection.connect(self._database_url, row_factory=dict_row) as conn,
+            await psycopg.AsyncConnection.connect(
+                self._database_url, row_factory=dict_row, prepare_threshold=None
+            ) as conn,
             conn.cursor() as cur,
         ):
             await cur.execute(
@@ -232,7 +238,9 @@ class PostgresAnalysisRepository:
         from psycopg.rows import dict_row
 
         async with (
-            await psycopg.AsyncConnection.connect(self._database_url, row_factory=dict_row) as conn,
+            await psycopg.AsyncConnection.connect(
+                self._database_url, row_factory=dict_row, prepare_threshold=None
+            ) as conn,
             conn.cursor() as cur,
         ):
             await cur.execute(
@@ -258,7 +266,9 @@ class PostgresAnalysisRepository:
         from psycopg.rows import dict_row
 
         async with (
-            await psycopg.AsyncConnection.connect(self._database_url, row_factory=dict_row) as conn,
+            await psycopg.AsyncConnection.connect(
+                self._database_url, row_factory=dict_row, prepare_threshold=None
+            ) as conn,
             conn.cursor() as cur,
         ):
             await cur.execute(
@@ -283,7 +293,9 @@ class PostgresAnalysisRepository:
         import psycopg
 
         async with (
-            await psycopg.AsyncConnection.connect(self._database_url) as conn,
+            await psycopg.AsyncConnection.connect(
+                self._database_url, prepare_threshold=None
+            ) as conn,
             conn.cursor() as cur,
         ):
             await cur.execute(

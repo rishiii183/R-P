@@ -122,6 +122,7 @@ class PostgresProfileRepository:
         return await psycopg.AsyncConnection.connect(
             self._database_url,
             row_factory=dict_row,
+            prepare_threshold=None,
         )
 
     async def get_me(self, user_id: UUID, email: str | None = None) -> MeResponse:

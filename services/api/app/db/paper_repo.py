@@ -50,7 +50,9 @@ class PostgresPaperRepository:
         from psycopg.rows import dict_row
 
         async with (
-            await psycopg.AsyncConnection.connect(self._database_url, row_factory=dict_row) as conn,
+            await psycopg.AsyncConnection.connect(
+                self._database_url, row_factory=dict_row, prepare_threshold=None
+            ) as conn,
             conn.cursor() as cur,
         ):
             await cur.execute(
@@ -90,12 +92,25 @@ class PostgresPaperRepository:
                 status_code=503,
             )
         import psycopg
+        from psycopg.rows import dict_row
 
+        saved_papers: list[CanonicalPaper] = []
         async with (
-            await psycopg.AsyncConnection.connect(self._database_url) as conn,
+            await psycopg.AsyncConnection.connect(
+                self._database_url, row_factory=dict_row, prepare_threshold=None
+            ) as conn,
             conn.cursor() as cur,
         ):
             for paper in papers:
+                if paper.doi:
+                    await cur.execute(
+                        "select id from public.papers where lower(doi) = lower(%s) limit 1",
+                        (paper.doi,),
+                    )
+                    existing = await cur.fetchone()
+                    if existing and existing["id"] != paper.canonical_id:
+                        paper = paper.model_copy(update={"canonical_id": existing["id"]})
+                saved_papers.append(paper)
                 await cur.execute(
                     """
                     insert into public.papers (
@@ -172,7 +187,7 @@ class PostgresPaperRepository:
                         ),
                     )
             await conn.commit()
-        return papers
+        return saved_papers
 
 
 def get_paper_repository(settings: Settings) -> PaperRepository:

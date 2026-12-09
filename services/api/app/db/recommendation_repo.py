@@ -11,6 +11,7 @@ from app.core.config import Settings
 from app.core.errors import AppError
 from app.providers.models import CanonicalPaper, ProviderName
 from app.recommendation.schemas import (
+    BuildabilitySignals,
     DateWindow,
     PaperFeedbackOut,
     PaperFeedbackRequest,
@@ -209,7 +210,9 @@ class PostgresRecommendationRepository:
         run_id = uuid4()
         now = datetime.now(UTC)
         async with (
-            await psycopg.AsyncConnection.connect(self._database_url, row_factory=dict_row) as conn,
+            await psycopg.AsyncConnection.connect(
+                self._database_url, row_factory=dict_row, prepare_threshold=None
+            ) as conn,
             conn.cursor() as cur,
         ):
             await cur.execute(
@@ -257,7 +260,9 @@ class PostgresRecommendationRepository:
 
         completed_at = datetime.now(UTC) if status in ("succeeded", "failed", "cancelled") else None
         async with (
-            await psycopg.AsyncConnection.connect(self._database_url) as conn,
+            await psycopg.AsyncConnection.connect(
+                self._database_url, prepare_threshold=None
+            ) as conn,
             conn.cursor() as cur,
         ):
             await cur.execute(
@@ -278,10 +283,22 @@ class PostgresRecommendationRepository:
         import psycopg
 
         async with (
-            await psycopg.AsyncConnection.connect(self._database_url) as conn,
+            await psycopg.AsyncConnection.connect(
+                self._database_url, prepare_threshold=None
+            ) as conn,
             conn.cursor() as cur,
         ):
             for item in results:
+                buildability_payload = {
+                    **item.buildability.model_dump(),
+                    "_meta": {
+                        "student_readiness_tier": item.student_readiness_tier,
+                        "paper_complexity_tier": item.paper_complexity_tier,
+                        "paper_genre": item.paper_genre,
+                        "vocabulary_primer": [v.model_dump() for v in item.vocabulary_primer],
+                        "important_caveat": item.important_caveat,
+                    },
+                }
                 await cur.execute(
                     """
                     insert into public.recommendations (
@@ -299,7 +316,7 @@ class PostgresRecommendationRepository:
                         item.difficulty_estimate,
                         json.dumps(item.why_recommended),
                         json.dumps([g.model_dump() for g in item.skill_gaps]),
-                        json.dumps(item.buildability.model_dump()),
+                        json.dumps(buildability_payload),
                     ),
                 )
             await conn.commit()
@@ -310,7 +327,9 @@ class PostgresRecommendationRepository:
         from psycopg.rows import dict_row
 
         async with (
-            await psycopg.AsyncConnection.connect(self._database_url, row_factory=dict_row) as conn,
+            await psycopg.AsyncConnection.connect(
+                self._database_url, row_factory=dict_row, prepare_threshold=None
+            ) as conn,
             conn.cursor() as cur,
         ):
             await cur.execute(
@@ -350,7 +369,9 @@ class PostgresRecommendationRepository:
         from psycopg.rows import dict_row
 
         async with (
-            await psycopg.AsyncConnection.connect(self._database_url, row_factory=dict_row) as conn,
+            await psycopg.AsyncConnection.connect(
+                self._database_url, row_factory=dict_row, prepare_threshold=None
+            ) as conn,
             conn.cursor() as cur,
         ):
             await cur.execute(
@@ -395,7 +416,9 @@ class PostgresRecommendationRepository:
         from psycopg.rows import dict_row
 
         async with (
-            await psycopg.AsyncConnection.connect(self._database_url, row_factory=dict_row) as conn,
+            await psycopg.AsyncConnection.connect(
+                self._database_url, row_factory=dict_row, prepare_threshold=None
+            ) as conn,
             conn.cursor() as cur,
         ):
             await cur.execute(
@@ -426,12 +449,22 @@ class PostgresRecommendationRepository:
             rows = await cur.fetchall()
             results: list[RecommendedPaperOut] = []
             for row in rows:
+                await cur.execute(
+                    """
+                    select author_name from public.paper_authors
+                    where paper_id = %s
+                    order by author_order asc
+                    """,
+                    (row["canonical_id"],),
+                )
+                authors = [str(a["author_name"]) for a in await cur.fetchall()]
                 paper = CanonicalPaper.model_validate(
                     {
                         "canonical_id": row["canonical_id"],
                         "normalized_title": row["normalized_title"],
                         "title": row["title"],
                         "abstract": row["abstract"],
+                        "authors": authors,
                         "doi": row["doi"],
                         "publisher_publication_date": row["publisher_publication_date"],
                         "publication_year": row["publication_year"],
@@ -448,6 +481,8 @@ class PostgresRecommendationRepository:
                         "indexed_at": row["indexed_at"],
                     }
                 )
+                raw_build = dict(row["buildability"] or {})
+                meta = raw_build.pop("_meta", {}) if isinstance(raw_build, dict) else {}
                 results.append(
                     RecommendedPaperOut(
                         rank_position=int(row["rank_position"]),
@@ -455,10 +490,19 @@ class PostgresRecommendationRepository:
                         score_breakdown=row["score_breakdown"],
                         fit_label=row["fit_label"],
                         difficulty_estimate=row["difficulty_estimate"],
+                        student_readiness_tier=int(meta.get("student_readiness_tier", 2)),
+                        paper_complexity_tier=int(meta.get("paper_complexity_tier", 2)),
+                        paper_genre=meta.get("paper_genre", "general"),
+                        vocabulary_primer=meta.get("vocabulary_primer", []),
                         why_recommended=row["why_recommended"],
                         skill_gaps=row["skill_gaps"],
-                        buildability=row["buildability"],
-                        important_caveat="Verify dataset and setup details in the source paper.",
+                        buildability=BuildabilitySignals.model_validate(raw_build),
+                        important_caveat=str(
+                            meta.get(
+                                "important_caveat",
+                                "Verify dataset and setup details in the source paper.",
+                            )
+                        ),
                     )
                 )
             return results
@@ -468,7 +512,9 @@ class PostgresRecommendationRepository:
         import psycopg
 
         async with (
-            await psycopg.AsyncConnection.connect(self._database_url) as conn,
+            await psycopg.AsyncConnection.connect(
+                self._database_url, prepare_threshold=None
+            ) as conn,
             conn.cursor() as cur,
         ):
             await cur.execute(
@@ -486,7 +532,9 @@ class PostgresRecommendationRepository:
         import psycopg
 
         async with (
-            await psycopg.AsyncConnection.connect(self._database_url) as conn,
+            await psycopg.AsyncConnection.connect(
+                self._database_url, prepare_threshold=None
+            ) as conn,
             conn.cursor() as cur,
         ):
             await cur.execute(
@@ -501,7 +549,9 @@ class PostgresRecommendationRepository:
         from psycopg.rows import dict_row
 
         async with (
-            await psycopg.AsyncConnection.connect(self._database_url, row_factory=dict_row) as conn,
+            await psycopg.AsyncConnection.connect(
+                self._database_url, row_factory=dict_row, prepare_threshold=None
+            ) as conn,
             conn.cursor() as cur,
         ):
             await cur.execute(

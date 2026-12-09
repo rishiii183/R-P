@@ -198,7 +198,9 @@ class PostgresProjectRepository:
         tasks: list[ProjectTaskOut] = []
 
         async with (
-            await psycopg.AsyncConnection.connect(self._database_url) as conn,
+            await psycopg.AsyncConnection.connect(
+                self._database_url, prepare_threshold=None
+            ) as conn,
             conn.cursor() as cur,
         ):
             await cur.execute(
@@ -267,7 +269,9 @@ class PostgresProjectRepository:
         from psycopg.rows import dict_row
 
         async with (
-            await psycopg.AsyncConnection.connect(self._database_url, row_factory=dict_row) as conn,
+            await psycopg.AsyncConnection.connect(
+                self._database_url, row_factory=dict_row, prepare_threshold=None
+            ) as conn,
             conn.cursor() as cur,
         ):
             await cur.execute(
@@ -308,7 +312,9 @@ class PostgresProjectRepository:
         from psycopg.rows import dict_row
 
         async with (
-            await psycopg.AsyncConnection.connect(self._database_url, row_factory=dict_row) as conn,
+            await psycopg.AsyncConnection.connect(
+                self._database_url, row_factory=dict_row, prepare_threshold=None
+            ) as conn,
             conn.cursor() as cur,
         ):
             await cur.execute(
@@ -372,7 +378,9 @@ class PostgresProjectRepository:
         import psycopg
 
         async with (
-            await psycopg.AsyncConnection.connect(self._database_url) as conn,
+            await psycopg.AsyncConnection.connect(
+                self._database_url, prepare_threshold=None
+            ) as conn,
             conn.cursor() as cur,
         ):
             await cur.execute(
@@ -400,7 +408,9 @@ class PostgresProjectRepository:
         from psycopg.rows import dict_row
 
         async with (
-            await psycopg.AsyncConnection.connect(self._database_url, row_factory=dict_row) as conn,
+            await psycopg.AsyncConnection.connect(
+                self._database_url, row_factory=dict_row, prepare_threshold=None
+            ) as conn,
             conn.cursor() as cur,
         ):
             await cur.execute(

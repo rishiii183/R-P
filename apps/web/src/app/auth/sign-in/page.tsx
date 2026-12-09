@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import {
   getSupabaseBrowserClient,
   isSupabaseConfigured,
@@ -19,6 +19,16 @@ export default function SignInPage() {
   const [loading, setLoading] = useState(false);
 
   const configured = isSupabaseConfigured();
+
+  useEffect(() => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+    supabase.auth.getSession().then(({ data }) => {
+      if (data.session) {
+        router.replace("/dashboard");
+      }
+    });
+  }, [router]);
 
   async function handleGoogleSignIn() {
     setErrorMessage(null);

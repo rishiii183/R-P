@@ -138,7 +138,11 @@ async def execute_recommendation_run(
         )
 
         if ranked:
-            await paper_repo.upsert_many([item.paper for item in ranked])
+            persisted_papers = await paper_repo.upsert_many([item.paper for item in ranked])
+            ranked = [
+                item.model_copy(update={"paper": persisted})
+                for item, persisted in zip(ranked, persisted_papers, strict=True)
+            ]
             await rec_repo.save_results(run_id, ranked)
 
         await rec_repo.update_run_status(
